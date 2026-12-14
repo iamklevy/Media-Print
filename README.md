@@ -2,6 +2,23 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 ## Getting Started
 
+### Cloudflare Turnstile
+
+Create a Managed widget in Cloudflare Turnstile for `mediaprint-eg.com` and
+`www.mediaprint-eg.com`. Set both variables together in the hosting environment
+before building, then redeploy.
+
+- `NEXT_PUBLIC_TURNSTILE_SITE_KEY` holds the public widget key.
+- `TURNSTILE_SECRET_KEY` holds the private Siteverify key. Keep it server-side.
+- `TURNSTILE_HOSTNAMES` optionally overrides the two default hosts with a
+  comma-separated list of exact hostnames. Allow these hosts in Cloudflare too.
+
+With both keys absent, Turnstile stays off. With only one configured, submissions
+are blocked. For local testing use a separate widget allowing localhost and set
+`TURNSTILE_HOSTNAMES=localhost` in `.env.local`. Restart after changing keys.
+Check booking, quote, and quote with artwork. The last flow verifies twice
+because upload authorization and order creation each require a fresh token.
+
 First, run the development server:
 
 ```bash
