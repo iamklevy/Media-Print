@@ -397,6 +397,8 @@
     "moq": "Min."
   },
   "book": {
+    "contact": "Check your name, phone number and email address. Use 7 to 15 digits for the phone number.",
+    "limit": "Too many meeting requests. Please try again in an hour or call us directly.",
     "online": {
       "t": "Online meeting",
       "d": "A video or WhatsApp call. Best for running through artwork and prices quickly.",

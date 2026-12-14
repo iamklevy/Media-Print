@@ -5,6 +5,7 @@ import { useTranslations, useLocale } from "next-intl";
 import { CalendarDays, Check, Clock, Globe, MapPin, Truck } from "lucide-react";
 
 import { btnPrimary } from "./buttons";
+import { useTurnstile } from "./turnstile";
 import { MapEmbed } from "./map-embed";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -40,6 +41,7 @@ const PICK_ON = "peer-checked:border-accent peer-checked:bg-accent peer-checked:
  * picked; the server checks the same rules (lib/booking/slots.ts).
  */
 export function BookingForm() {
+  const verification = useTurnstile();
   const t = useTranslations();
   const locale = useLocale();
   const ar = locale === "ar";
@@ -48,6 +50,7 @@ export function BookingForm() {
   const [date, setDate] = useState(days[0]);
   const [time, setTime] = useState("");
   const [status, setStatus] = useState<Status>("idle");
+  const [errorKey, setErrorKey] = useState("error");
   const sentRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (status === "sent") sentRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -69,10 +72,20 @@ export function BookingForm() {
 
   const onSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!time || status === "sending") return;
+    if (!time || status === "sending" || !verification.ready) return;
     setStatus("sending");
-    const res = await submitBookingRequest(new FormData(e.currentTarget), locale);
-    setStatus(res.ok ? "sent" : "error");
+    try {
+      const form = new FormData(e.currentTarget);
+      const token = await verification.challenge("booking");
+      if (token === null) return setStatus("idle");
+      form.set("turnstile", token);
+      const res = await submitBookingRequest(form, locale);
+      setErrorKey(res.error === "contact" || res.error === "limit" ? res.error : "error");
+      setStatus(res.ok ? "sent" : "error");
+    } catch {
+      setErrorKey("error");
+      setStatus("error");
+    }
   };
 
   const ModeIcon = MODES.find((m) => m.id === mode)!.icon;
@@ -114,6 +127,7 @@ export function BookingForm() {
   // instead of stretching the whole form wider than the phone
   return (
     <form onSubmit={onSubmit} className="grid grid-cols-1 items-start gap-14 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-16">
+      <input hidden name="website" tabIndex={-1} autoComplete="off" />
       <div className="grid min-w-0 grid-cols-1 gap-14">
         {/* ---- 1. how */}
         <Step n={1} title={t("book.step_how")}>
@@ -220,18 +234,18 @@ export function BookingForm() {
           <div className="grid gap-4">
             <div className="grid gap-4 sm:grid-cols-2">
               <Field id="bname" label={t("f.name")} required>
-                <Input id="bname" className="h-11" name="name" required placeholder={t("f.name_placeholder")} />
+                <Input id="bname" className="h-11" name="name" maxLength={100} required placeholder={t("f.name_placeholder")} />
               </Field>
               <Field id="bcompany" label={t("f.company")}>
-                <Input id="bcompany" className="h-11" name="company" placeholder={t("f.company_placeholder")} />
+                <Input id="bcompany" className="h-11" name="company" maxLength={150} placeholder={t("f.company_placeholder")} />
               </Field>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field id="bphone" label={t("f.phone")} required>
-                <Input id="bphone" className="h-11" name="phone" type="tel" dir="ltr" required placeholder={t("f.phone_placeholder")} />
+                <Input id="bphone" className="h-11" name="phone" maxLength={32} type="tel" dir="ltr" required placeholder={t("f.phone_placeholder")} />
               </Field>
               <Field id="bemail" label={t("f.email")} required>
-                <Input id="bemail" className="h-11" name="email" type="email" dir="ltr" required placeholder={t("f.email_placeholder")} />
+                <Input id="bemail" className="h-11" name="email" maxLength={254} type="email" dir="ltr" required placeholder={t("f.email_placeholder")} />
               </Field>
             </div>
 
@@ -250,7 +264,7 @@ export function BookingForm() {
             </fieldset>
 
             <Field id="bnotes" label={t("book.notes")}>
-              <Textarea id="bnotes" name="notes" rows={4} placeholder={t("book.notes_placeholder")} />
+              <Textarea id="bnotes" name="notes" maxLength={2000} rows={4} placeholder={t("book.notes_placeholder")} />
             </Field>
           </div>
         </Step>
@@ -289,15 +303,16 @@ export function BookingForm() {
             )}
           </div>
 
+          {verification.widget}
           <button
             type="submit"
-            disabled={!time || status === "sending"}
+            disabled={!time || status === "sending" || !verification.ready}
             className={cn(btnPrimary, "mt-6 w-full")}
           >
             {status === "sending" ? t("book.sending") : t("book.submit")}
           </button>
           {status === "error" && (
-            <p className="mt-3 text-[0.85rem] font-semibold text-danger">{t("book.error")}</p>
+            <p role="alert" className="mt-3 text-[0.85rem] font-semibold text-danger">{t(`book.${errorKey}`)}</p>
           )}
           <p className="mt-3 text-center text-[0.82rem] text-muted">{t("book.note")}</p>
         </div>

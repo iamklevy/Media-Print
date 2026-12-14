@@ -1,6 +1,7 @@
 "use server";
 
 import crypto from "node:crypto";
+import { verifyTurnstile } from "@/lib/turnstile";
 import { after } from "next/server";
 
 import { supabaseServer } from "@/lib/supabase/server";
@@ -52,7 +53,8 @@ export type CustomerArtworkUpload = { path: string; signedUrl: string };
  * passes the resulting paths to createOrderFromQuote.
  */
 export async function createCustomerArtworkUploadUrls(
-  files: { name: string; size: number }[]
+  files: { name: string; size: number }[],
+  token: string
 ): Promise<CustomerArtworkUpload[] | null> {
   if (!Array.isArray(files) || files.length === 0 || files.length > CUSTOMER_ARTWORK_MAX_FILES) return null;
   for (const f of files) {
@@ -60,6 +62,7 @@ export async function createCustomerArtworkUploadUrls(
     if (f.size <= 0 || f.size > CUSTOMER_ARTWORK_MAX_BYTES || !CUSTOMER_ARTWORK_EXT_RE.test(f.name)) return null;
   }
 
+  if (!(await verifyTurnstile(token, "artwork"))) return null;
   const db = supabaseServer();
   const folder = `${CUSTOMER_ARTWORK_PREFIX}/${crypto.randomBytes(12).toString("base64url")}`;
   const uploads: CustomerArtworkUpload[] = [];
@@ -134,6 +137,7 @@ export async function createOrderFromQuote(
   // Honeypot: the field is hidden off-screen in the form, so only bots that
   // blindly fill every input ever send a value for it.
   if (get(QUOTE_HONEYPOT_FIELD)) return null;
+  if (!(await verifyTurnstile(formData.get("turnstile"), "quote"))) return null;
 
   const company = get("company") || null;
   const product = get("product") || "Not specified";

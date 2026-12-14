@@ -8,6 +8,7 @@ import { Ellipsis } from "lucide-react";
 
 import { PRODUCTS } from "@/content/products";
 import { btnPrimary } from "./buttons";
+import { useTurnstile } from "./turnstile";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,6 +26,7 @@ const PRODUCT_ITEM =
   "gap-3 rounded-lg py-1.5 ps-1.5 text-[0.95rem] text-ink focus:bg-accent-soft focus:text-ink data-[state=checked]:font-semibold";
 
 export function QuoteForm() {
+  const verification = useTurnstile();
   const t = useTranslations();
   const tQty = useTranslations("quantity_ranges");
   const locale = useLocale();
@@ -69,7 +71,7 @@ export function QuoteForm() {
 
   const onSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (inFlight.current || sent) return;
+    if (inFlight.current || sent || !verification.ready) return;
     inFlight.current = true;
     setSubmitting(true);
     setError(null);
@@ -81,7 +83,9 @@ export function QuoteForm() {
       const artwork = f.getAll("artwork").filter((v): v is File => v instanceof File && v.size > 0);
       f.delete("artwork");
       if (artwork.length > 0) {
-        const uploaded = await uploadArtwork(artwork);
+        const uploadToken = await verification.challenge("artwork");
+        if (uploadToken === null) return;
+        const uploaded = await uploadArtwork(artwork, uploadToken);
         if (!uploaded) {
           setError("upload");
           return;
@@ -89,6 +93,9 @@ export function QuoteForm() {
         uploaded.forEach((entry) => f.append("artwork", JSON.stringify(entry)));
       }
 
+      const token = await verification.challenge("quote");
+      if (token === null) return;
+      f.set("turnstile", token);
       const order = await createOrderFromQuote(f, locale);
       if (order) {
         setTrackingUrl(order.trackingUrl);
@@ -230,7 +237,8 @@ export function QuoteForm() {
         className="sr-only"
       />
 
-      <button type="submit" disabled={submitting} className={cn(btnPrimary, "w-fit")}>
+      {verification.widget}
+      <button type="submit" disabled={submitting || !verification.ready} className={cn(btnPrimary, "w-fit")}>
         {submitting ? (ar ? "جاري الإرسال…" : "Sending…") : t("f.submit")}
       </button>
 
@@ -258,8 +266,8 @@ export function QuoteForm() {
  * URLs and returns the { path, label } entries createOrderFromQuote expects,
  * or null if any file failed to upload.
  */
-async function uploadArtwork(files: File[]): Promise<{ path: string; label: string }[] | null> {
-  const targets = await createCustomerArtworkUploadUrls(files.map((file) => ({ name: file.name, size: file.size })));
+async function uploadArtwork(files: File[], token: string): Promise<{ path: string; label: string }[] | null> {
+  const targets = await createCustomerArtworkUploadUrls(files.map((file) => ({ name: file.name, size: file.size })), token);
   if (!targets || targets.length !== files.length) return null;
 
   const results = await Promise.all(
